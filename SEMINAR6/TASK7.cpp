@@ -1,35 +1,12 @@
-﻿// =============================================================
-// Семинар 6. Задача 7. Сортировка waypoints по расстоянию
-//
-//   Класс WaypointSorter читает точки маршрута, считает расстояние
-//   от текущей позиции ЛА до каждой точки
-//       d = sqrt((x - x0)^2 + (y - y0)^2 + (z - z0)^2)
-//   и сортирует точки от ближней к дальней с помощью std::sort
-//   и лямбды-компаратора compareByDistance.
-//
-//   Формат строки файла: id,x,y,z,name
-//   Вход:  waypoints_task7.txt (так назван, чтобы не путать
-//          с waypoints.txt из задачи 4 — у них разный формат)
-//   Выход: sorted_waypoints.txt
-// =============================================================
-
-#include <iostream>
+﻿#include <iostream>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
-#include <algorithm>  // std::sort
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <clocale>
-
-// Перевод строки в число через поток (точка — всегда десятичный разделитель)
-bool toNumber(const std::string& text, double& value)
-{
-    std::istringstream ss(text);
-    ss >> value;
-    return !ss.fail();
-}
 
 class WaypointSorter
 {
@@ -39,7 +16,7 @@ private:
         int id;
         double x, y, z;
         std::string name;
-        double distance;   // до текущей позиции ЛА, м
+        double distance;
     };
     std::vector<Waypoint> waypoints;
 
@@ -49,7 +26,7 @@ public:
         std::ifstream fin(filename);
         if (!fin.is_open())
         {
-            std::cerr << "Ошибка: не удалось открыть " << filename << "\n";
+            std::cout << "Ошибка открытия файла " << filename << "\n";
             return false;
         }
 
@@ -57,50 +34,38 @@ public:
         std::string line;
         while (std::getline(fin, line))
         {
-            if (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            if (line.empty())
-                continue;
-
-            std::vector<std::string> f;
-            std::stringstream ss(line);
-            std::string field;
-            while (std::getline(ss, field, ','))
-                f.push_back(field);
-
-            Waypoint w;
-            double id;
-            if (f.size() != 5 || !toNumber(f[0], id) || !toNumber(f[1], w.x) ||
-                !toNumber(f[2], w.y) || !toNumber(f[3], w.z))
+            for (int i = 0; i < line.size(); i++)
             {
-                std::cerr << "Пропущена некорректная строка: " << line << "\n";
-                continue;
+                if (line[i] == ',')
+                    line[i] = ' ';
             }
-            w.id = (int)id;
-            w.name = f[4];
-            w.distance = 0.0;
-            waypoints.push_back(w);
-        }
 
+            std::stringstream ss(line);
+            Waypoint w;
+            if (ss >> w.id >> w.x >> w.y >> w.z >> w.name)
+            {
+                w.distance = 0;
+                waypoints.push_back(w);
+            }
+        }
         fin.close();
-        return !waypoints.empty();
+        return true;
     }
 
     void calculateDistances(double current_x, double current_y, double current_z)
     {
-        for (Waypoint& w : waypoints)
+        for (int i = 0; i < waypoints.size(); i++)
         {
-            double dx = w.x - current_x;
-            double dy = w.y - current_y;
-            double dz = w.z - current_z;
-            w.distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            double dx = waypoints[i].x - current_x;
+            double dy = waypoints[i].y - current_y;
+            double dz = waypoints[i].z - current_z;
+            waypoints[i].distance = sqrt(dx * dx + dy * dy + dz * dz);
         }
     }
 
     void sortByDistance()
     {
-        auto compareByDistance = [](const Waypoint& a, const Waypoint& b)
-        {
+        auto compareByDistance = [](const Waypoint& a, const Waypoint& b) {
             return a.distance < b.distance;
         };
         std::sort(waypoints.begin(), waypoints.end(), compareByDistance);
@@ -109,28 +74,22 @@ public:
     void saveSortedWaypoints(const std::string& filename)
     {
         std::ofstream fout(filename);
-        if (!fout.is_open())
-        {
-            std::cerr << "Ошибка: не удалось открыть " << filename << " для записи\n";
-            return;
-        }
-
         fout << std::fixed << std::setprecision(1);
-        fout << "id,x,y,z,name,distance\n";
-        for (const Waypoint& w : waypoints)
-            fout << w.id << "," << w.x << "," << w.y << "," << w.z << "," << w.name << "," << w.distance << "\n";
-
+        for (int i = 0; i < waypoints.size(); i++)
+        {
+            fout << waypoints[i].id << "," << waypoints[i].x << "," << waypoints[i].y << ","
+                 << waypoints[i].z << "," << waypoints[i].name << "," << waypoints[i].distance << "\n";
+        }
         fout.close();
     }
 
-    void printWaypoints() const
+    void printWaypoints()
     {
         std::cout << std::fixed << std::setprecision(1);
-        for (const Waypoint& w : waypoints)
+        for (int i = 0; i < waypoints.size(); i++)
         {
-            std::cout << "  " << w.id << ". " << std::left << std::setw(12) << w.name << std::right
-                      << " (" << w.x << ", " << w.y << ", " << w.z << ")  расстояние: "
-                      << w.distance << " м\n";
+            std::cout << waypoints[i].id << ". " << waypoints[i].name << " - "
+                      << waypoints[i].distance << " м\n";
         }
     }
 };
@@ -139,24 +98,22 @@ int main()
 {
     setlocale(LC_ALL, "Russian");
 
-    const double x0 = 800.0, y0 = 600.0, z0 = 1800.0;  // текущая позиция ЛА
-
     WaypointSorter sorter;
     if (!sorter.loadWaypoints("waypoints_task7.txt"))
         return 1;
 
-    sorter.calculateDistances(x0, y0, z0);
-    std::cout << "Текущая позиция ЛА: x=" << x0 << ", y=" << y0 << ", z=" << z0 << "\n\n";
+    sorter.calculateDistances(800, 600, 1800);
+    std::cout << "Текущая позиция ЛА: x=800, y=600, z=1800\n\n";
 
-    std::cout << "Точки в порядке из файла:\n";
+    std::cout << "До сортировки:\n";
     sorter.printWaypoints();
 
     sorter.sortByDistance();
-    std::cout << "\nТочки по возрастанию расстояния:\n";
+    std::cout << "\nПосле сортировки:\n";
     sorter.printWaypoints();
 
     sorter.saveSortedWaypoints("sorted_waypoints.txt");
-    std::cout << "\nРезультат сохранён в sorted_waypoints.txt\n";
+    std::cout << "\nРезультат записан в sorted_waypoints.txt\n";
 
     return 0;
 }

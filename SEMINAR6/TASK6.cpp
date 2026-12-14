@@ -1,101 +1,62 @@
-﻿// =============================================================
-// Семинар 6. Задача 6. Фильтрация данных телеметрии
-//
-//   Класс TelemetryFilter читает CSV с телеметрией ЛА, удаляет
-//   записи с физически невозможными значениями и сохраняет
-//   очищенные данные в новый CSV.
-//
-//   Критерии корректности заданы лямбда-функциями:
-//     высота   0 <= altitude <= 20000 м
-//     скорость 0 <= speed    <= 500 м/с
-//
-//   Вход:  telemetry.csv
-//   Выход: telemetry_filtered.csv
-// =============================================================
-
-#include <iostream>
+﻿#include <iostream>
 #include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
-#include <iomanip>
 #include <clocale>
 
-// Перевод строки в число через поток (точка — всегда десятичный разделитель)
-bool toNumber(const std::string& text, double& value)
+double toDouble(const std::string& s)
 {
-    std::istringstream ss(text);
+    std::stringstream ss(s);
+    double value = 0;
     ss >> value;
-    return !ss.fail();
-}
-
-// Удаление пробелов, '\r' и комментария "// ..." в конце строки
-std::string cleanLine(std::string line)
-{
-    size_t comment = line.find("//");
-    if (comment != std::string::npos)
-        line = line.substr(0, comment);
-
-    while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r'))
-        line.pop_back();
-    return line;
+    return value;
 }
 
 class TelemetryFilter
 {
 private:
-    std::vector<std::vector<std::string>> data;   // строки таблицы, каждая — вектор полей
-    std::vector<std::string> header;              // имена столбцов
-    std::vector<std::string> removedInfo;         // почему удалены записи
-    size_t loadedCount = 0;
-
-    std::vector<std::string> split(const std::string& line) const
-    {
-        std::vector<std::string> fields;
-        std::stringstream ss(line);
-        std::string field;
-        while (std::getline(ss, field, ','))
-            fields.push_back(field);
-        return fields;
-    }
-
-    // Номер столбца по имени, -1 — если нет
-    int columnIndex(const std::string& name) const
-    {
-        for (size_t i = 0; i < header.size(); i++)
-        {
-            if (header[i] == name)
-                return (int)i;
-        }
-        return -1;
-    }
+    std::vector<std::vector<std::string>> data;
+    std::string header;
+    int loaded;
+    int removed;
 
 public:
+    TelemetryFilter()
+    {
+        loaded = 0;
+        removed = 0;
+    }
+
     bool loadFromCSV(const std::string& filename)
     {
         std::ifstream fin(filename);
         if (!fin.is_open())
         {
-            std::cerr << "Ошибка: не удалось открыть " << filename << "\n";
+            std::cout << "Ошибка открытия файла " << filename << "\n";
             return false;
         }
 
         data.clear();
-        removedInfo.clear();
+        std::getline(fin, header);
 
         std::string line;
-        std::getline(fin, line);
-        header = split(cleanLine(line));
-
         while (std::getline(fin, line))
         {
-            line = cleanLine(line);
-            if (!line.empty())
-                data.push_back(split(line));
+            if (line.empty())
+                continue;
+
+            std::vector<std::string> row;
+            std::stringstream ss(line);
+            std::string value;
+            while (std::getline(ss, value, ','))
+                row.push_back(value);
+
+            data.push_back(row);
         }
 
         fin.close();
-        loadedCount = data.size();
+        loaded = data.size();
         return true;
     }
 
@@ -104,82 +65,56 @@ public:
         auto isValidAltitude = [](double alt) { return alt >= 0 && alt <= 20000; };
         auto isValidSpeed = [](double speed) { return speed >= 0 && speed <= 500; };
 
-        int altCol = columnIndex("altitude");
-        int speedCol = columnIndex("speed");
-        if (altCol < 0 || speedCol < 0)
+        std::vector<std::vector<std::string>> result;
+        for (int i = 0; i < data.size(); i++)
         {
-            std::cerr << "Ошибка: в файле нет столбцов altitude/speed\n";
-            return;
-        }
+            double altitude = toDouble(data[i][1]);
+            double speed = toDouble(data[i][2]);
 
-        std::vector<std::vector<std::string>> filtered;
-        for (const std::vector<std::string>& row : data)
-        {
-            double alt, speed;
-            std::string reason;
-
-            if (row.size() != header.size() || !toNumber(row[altCol], alt) || !toNumber(row[speedCol], speed))
-                reason = "некорректный формат строки";
-            else if (!isValidAltitude(alt))
-                reason = "высота " + row[altCol] + " м вне диапазона [0; 20000]";
+            if (!isValidAltitude(altitude))
+            {
+                std::cout << "Удалена запись time=" << data[i][0] << ": неверная высота " << altitude << "\n";
+                removed++;
+            }
             else if (!isValidSpeed(speed))
-                reason = "скорость " + row[speedCol] + " м/с вне диапазона [0; 500]";
-
-            if (reason.empty())
-                filtered.push_back(row);
+            {
+                std::cout << "Удалена запись time=" << data[i][0] << ": неверная скорость " << speed << "\n";
+                removed++;
+            }
             else
-                removedInfo.push_back("time=" + row[0] + ": " + reason);
+            {
+                result.push_back(data[i]);
+            }
         }
-
-        data = filtered;
+        data = result;
     }
 
     bool saveToCSV(const std::string& filename)
     {
         std::ofstream fout(filename);
         if (!fout.is_open())
-        {
-            std::cerr << "Ошибка: не удалось открыть " << filename << " для записи\n";
             return false;
-        }
 
-        // Строка CSV: поля через запятую
-        auto writeRow = [&fout](const std::vector<std::string>& row)
+        fout << header << "\n";
+        for (int i = 0; i < data.size(); i++)
         {
-            for (size_t i = 0; i < row.size(); i++)
-                fout << row[i] << (i + 1 < row.size() ? "," : "\n");
-        };
-
-        writeRow(header);
-        for (const std::vector<std::string>& row : data)
-            writeRow(row);
-
+            for (int j = 0; j < data[i].size(); j++)
+            {
+                fout << data[i][j];
+                if (j < data[i].size() - 1)
+                    fout << ",";
+            }
+            fout << "\n";
+        }
         fout.close();
         return true;
     }
 
     void printFilteredStats()
     {
-        std::cout << "Статистика фильтрации:\n";
-        std::cout << "  Загружено записей: " << loadedCount << "\n";
-        std::cout << "  Корректных: " << data.size() << "\n";
-        std::cout << "  Удалено: " << removedInfo.size() << "\n";
-        for (const std::string& info : removedInfo)
-            std::cout << "    " << info << "\n";
-
-        if (data.empty())
-            return;
-
-        double sumAlt = 0, sumSpeed = 0, value;
-        for (const std::vector<std::string>& row : data)
-        {
-            if (toNumber(row[columnIndex("altitude")], value)) sumAlt += value;
-            if (toNumber(row[columnIndex("speed")], value)) sumSpeed += value;
-        }
-
-        std::cout << std::fixed << std::setprecision(1);
-        std::cout << "  Средняя высота (после фильтрации): " << sumAlt / data.size() << " м\n";
-        std::cout << "  Средняя скорость (после фильтрации): " << sumSpeed / data.size() << " м/с\n";
+        std::cout << "\nЗагружено записей: " << loaded << "\n";
+        std::cout << "Удалено: " << removed << "\n";
+        std::cout << "Осталось: " << data.size() << "\n";
     }
 };
 
@@ -195,7 +130,7 @@ int main()
     filter.printFilteredStats();
 
     if (filter.saveToCSV("telemetry_filtered.csv"))
-        std::cout << "\nОчищенные данные сохранены в telemetry_filtered.csv\n";
+        std::cout << "Результат записан в telemetry_filtered.csv\n";
 
     return 0;
 }
